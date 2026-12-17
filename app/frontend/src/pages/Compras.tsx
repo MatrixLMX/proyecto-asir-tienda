@@ -23,6 +23,8 @@ export interface ProductoAdmin {
   vida_util_dias: number | null;
   dias_aviso_caducidad: number;
   activo: number;
+  proxima_caducidad: string | null;
+  stock_sin_fecha: number;
 }
 interface Linea { clave: number; producto_id: number; cantidad: number | null; coste_unitario: number | null; fecha_caducidad: string }
 

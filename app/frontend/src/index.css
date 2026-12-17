@@ -88,11 +88,12 @@ body {
     @apply mb-1.5 block text-xs font-medium text-suave;
   }
 
+  /* En el móvil, menos margen lateral para que quepan las columnas */
   .tabla th {
-    @apply px-5 py-3 text-left text-xs font-medium uppercase tracking-wide text-tenue;
+    @apply px-3 py-3 text-left text-xs font-medium uppercase tracking-wide text-tenue sm:px-5;
   }
   .tabla td {
-    @apply px-5 py-3;
+    @apply px-3 py-3 sm:px-5;
   }
   .tabla tbody tr {
     @apply border-t border-borde transition-colors hover:bg-superficie-2/60;
@@ -121,6 +122,12 @@ body {
    que tenga dentro (barra del ticket, ventanas modales...). */
 .animar-entrada { animation: aparecer 0.25s ease-out backwards; }
 .animar-modal { animation: subir 0.2s ease-out backwards; }
+
+/* iPhone: Safari amplía la página al tocar un campo con letra de menos de
+   16 px y no vuelve a su tamaño. En pantallas táctiles se usa 16 px. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+}
 
 /* Barras de desplazamiento discretas */
 * { scrollbar-width: thin; scrollbar-color: var(--borde) transparent; }

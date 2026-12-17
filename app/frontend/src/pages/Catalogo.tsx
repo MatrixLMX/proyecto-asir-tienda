@@ -172,7 +172,13 @@ function Productos() {
         : `"${cuerpo.nombre}" creado. Cuando llegue mercancía, regístrala en Compras.`);
     } else {
       const coste = d.coste != null && d.coste !== redondear(form.actual!.coste_medio) ? { coste_medio: d.coste } : {};
-      ok = await ejecutar(() => patch(`/productos/${form.id}`, { ...cuerpo, ...coste, activo: d.activo }), `${cuerpo.nombre} guardado`);
+      const fechar = caduca && d.fecha_caducidad && sinFecha(form.actual!) > 0;
+      ok = await ejecutar(async () => {
+        await patch(`/productos/${form.id}`, { ...cuerpo, ...coste, activo: d.activo });
+        // El stock que ya había se queda sin fecha si no se le pone aquí
+        if (fechar) await post(`/productos/${form.id}/caducidad`, { fecha_caducidad: d.fecha_caducidad });
+      }, fechar ? `${cuerpo.nombre} guardado. ${cantidad(sinFecha(form.actual!), d.unidad_medida)} caducan el ${fecha(d.fecha_caducidad)}.`
+        : `${cuerpo.nombre} guardado`);
     }
     if (ok) setForm(null);
   }
@@ -201,7 +207,7 @@ function Productos() {
         </div>
       </div>
 
-      <div className="tarjeta overflow-x-auto">
+      <div className="tarjeta relative overflow-x-auto">
         {!productos.datos ? (
           <div className="space-y-2 p-5">{Array.from({ length: 8 }, (_, i) => <Esqueleto key={i} className="h-12" />)}</div>
         ) : (
@@ -210,7 +216,7 @@ function Productos() {
               <tr>
                 <th>Producto</th>
                 <th className="hidden md:table-cell">Proveedor</th>
-                <th className="text-right">Coste</th>
+                <th className="hidden text-right sm:table-cell">Coste</th>
                 <th className="text-right">PVP</th>
                 <th className="text-right">Margen</th>
                 <th className="hidden text-right sm:table-cell">Stock</th>
@@ -221,13 +227,14 @@ function Productos() {
               {filas.map((p) => {
                 const margen = margenDe(p.precio_venta, p.iva, p.coste_medio);
                 return (
-                  <tr key={p.id} className={p.activo ? "" : "opacity-50"}>
+                  <tr key={p.id} className={`cursor-pointer ${p.activo ? "" : "opacity-50"}`} onClick={() => editar(p)}>
                     <td>
                       <p className="font-medium">{p.nombre} {!p.activo && <Insignia color="gris">de baja</Insignia>}</p>
-                      <p className="text-xs text-tenue">{p.categoria} · IVA {p.iva} %{p.controla_caducidad ? " · caduca" : ""}{p.codigo_barras ? ` · ${p.codigo_barras}` : ""}</p>
+                      <p className="text-xs text-tenue">{p.categoria} · IVA {p.iva} %{p.codigo_barras ? ` · ${p.codigo_barras}` : ""}</p>
+                      {!!p.controla_caducidad && p.activo && <CaducidadProducto p={p} />}
                     </td>
                     <td className="hidden text-suave md:table-cell">{p.proveedor ?? "—"}</td>
-                    <td className="text-right tabular-nums text-suave">{p.coste_medio ? euros(p.coste_medio) : <span className="text-amber-600 dark:text-amber-400">sin coste</span>}</td>
+                    <td className="hidden text-right tabular-nums text-suave sm:table-cell">{p.coste_medio ? euros(p.coste_medio) : <span className="text-amber-600 dark:text-amber-400">sin coste</span>}</td>
                     <td className="text-right font-semibold tabular-nums">{euros(p.precio_venta)}</td>
                     <td className="text-right">{p.coste_medio ? <Insignia color={margen >= 25 ? "verde" : margen >= 10 ? "ambar" : "rojo"}>{pct(margen)}</Insignia> : <span className="text-tenue">—</span>}</td>
                     <td className="hidden text-right tabular-nums sm:table-cell">{cantidad(p.stock_actual, p.unidad_medida)}</td>
@@ -344,10 +351,16 @@ function Productos() {
             </label>
             {d.controla_caducidad && (
               <>
-                {form.id == null && !!d.stock_inicial && (
-                  <div>
-                    <label className="etiqueta" htmlFor="p-cad">Caducidad del stock que tienes ahora</label>
-                    <input id="p-cad" className="campo" type="date" min={diaISO()} required={!d.vida_util_dias} value={d.fecha_caducidad} onChange={(e) => campo("fecha_caducidad", e.target.value)} />
+                {form.id != null && <LotesProducto id={form.id} unidad={d.unidad_medida} aviso={d.dias_aviso_caducidad ?? 5} />}
+                {(form.id == null ? !!d.stock_inicial : sinFecha(form.actual!) > 0) && (
+                  <div className="sm:col-span-2">
+                    <label className="etiqueta" htmlFor="p-cad">
+                      {form.id == null ? "Caducidad del stock que tienes ahora"
+                        : `Caducidad de las ${cantidad(sinFecha(form.actual!), d.unidad_medida)} que no tienen fecha`}
+                    </label>
+                    <input id="p-cad" className="campo sm:max-w-xs" type="date" min={diaISO()} required={form.id == null && !d.vida_util_dias}
+                      value={d.fecha_caducidad} onChange={(e) => campo("fecha_caducidad", e.target.value)} />
+                    {form.id != null && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Este stock entró sin fecha, así que no sale en Caducidades. Ponle la fecha del envase.</p>}
                   </div>
                 )}
                 <div>
@@ -404,6 +417,50 @@ function InfoDelCodigo({ info, propio, alUsarNombre }: { info: InfoCodigo | "bus
       <p>Encontrado en Open Food Facts: <b className="text-texto">{sugerido}</b>{" "}
         <button type="button" className="font-medium text-marca-fuerte hover:underline" onClick={() => alUsarNombre(sugerido)}>usar este nombre</button></p>
       <p className="mt-0.5 text-tenue">El código no trae precio, coste, IVA, categoría ni caducidad: ponlos tú.</p>
+    </div>
+  );
+}
+
+/** Stock que no está en ningún lote. Si el producto aún no estaba marcado
+ *  "con caducidad" (se acaba de marcar), es todo su stock. */
+const sinFecha = (p: ProductoAdmin) => Number(p.controla_caducidad ? p.stock_sin_fecha : p.stock_actual) || 0;
+
+/** Línea de la lista: cuándo caduca lo primero, o aviso si hay stock sin fecha. */
+function CaducidadProducto({ p }: { p: ProductoAdmin }) {
+  const dias = p.proxima_caducidad ? Math.round((new Date(p.proxima_caducidad).getTime() - new Date(diaISO()).getTime()) / 86400000) : null;
+  return (
+    <p className="mt-0.5 flex flex-wrap gap-1">
+      {p.proxima_caducidad && (
+        <Insignia color={dias! < 0 ? "rojo" : dias! <= p.dias_aviso_caducidad ? "ambar" : "verde"}>
+          {dias! < 0 ? "Caducó" : "Caduca"} {fecha(p.proxima_caducidad)}
+        </Insignia>
+      )}
+      {sinFecha(p) > 0 && <Insignia color="ambar">{cantidad(sinFecha(p), p.unidad_medida)} sin fecha</Insignia>}
+      {!p.proxima_caducidad && !sinFecha(p) && <Insignia color="gris">Caduca · sin stock</Insignia>}
+    </p>
+  );
+}
+
+/** Fechas de caducidad del stock que queda (una por compra). */
+function LotesProducto({ id, unidad, aviso }: { id: number; unidad: string; aviso: number }) {
+  const { datos } = useDatos<{ id: number; fecha_caducidad: string; cantidad_restante: number; dias_restantes: number }[]>(`/productos/${id}/lotes`);
+  if (!datos?.length) return null;
+  return (
+    <div className="sm:col-span-2">
+      <span className="etiqueta">Fechas de caducidad del stock</span>
+      <ul className="divide-y divide-borde rounded-xl border border-borde text-sm">
+        {datos.map((l) => (
+          <li key={l.id} className="flex items-center justify-between gap-3 px-3 py-2">
+            <span className="tabular-nums">{cantidad(l.cantidad_restante, unidad)}</span>
+            <span className="flex items-center gap-2">
+              {fecha(l.fecha_caducidad)}
+              <Insignia color={l.dias_restantes < 0 ? "rojo" : l.dias_restantes <= aviso ? "ambar" : "verde"}>
+                {l.dias_restantes < 0 ? "caducado" : l.dias_restantes === 0 ? "hoy" : `${l.dias_restantes} d`}
+              </Insignia>
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

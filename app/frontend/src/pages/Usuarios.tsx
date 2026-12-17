@@ -13,6 +13,7 @@ const ACCIONES: Record<string, { texto: string; color: ColorInsignia }> = {
   merma: { texto: "Merma", color: "ambar" },
   cambiar_precio: { texto: "Cambio de precio", color: "azul" },
   cambiar_coste: { texto: "Coste corregido", color: "azul" },
+  fechar_stock: { texto: "Caducidad añadida", color: "azul" },
   alta_producto: { texto: "Producto activado", color: "verde" },
   baja_producto: { texto: "Producto de baja", color: "gris" },
   crear_usuario: { texto: "Usuario creado", color: "verde" },
@@ -73,15 +74,15 @@ function ListaUsuarios({ yo }: { yo: string }) {
   return (
     <>
       <div className="mb-4 flex justify-end"><button className="boton" onClick={() => setNuevo({ ...vacio })}><UserPlus className="size-4" /> Nuevo usuario</button></div>
-      <div className="tarjeta overflow-x-auto">
+      <div className="tarjeta relative overflow-x-auto">
         {!datos ? <div className="p-5"><Esqueleto className="h-32" /></div> : (
           <table className="tabla w-full text-sm">
-            <thead><tr><th>Nombre</th><th>Usuario</th><th>Perfil</th><th className="hidden sm:table-cell">Alta</th><th /></tr></thead>
+            <thead><tr><th>Nombre</th><th className="hidden sm:table-cell">Usuario</th><th>Perfil</th><th className="hidden sm:table-cell">Alta</th><th /></tr></thead>
             <tbody>
               {datos.map((u) => (
                 <tr key={u.id} className={u.activo ? "" : "opacity-50"}>
-                  <td className="font-medium">{u.nombre} {u.usuario === yo && <span className="text-xs text-tenue">(tú)</span>}</td>
-                  <td className="text-suave">{u.usuario}</td>
+                  <td className="font-medium">{u.nombre} {u.usuario === yo && <span className="text-xs text-tenue">(tú)</span>}<span className="block text-xs font-normal text-tenue sm:hidden">{u.usuario}</span></td>
+                  <td className="hidden text-suave sm:table-cell">{u.usuario}</td>
                   <td><Insignia color={u.rol === "admin" ? "azul" : "gris"}>{u.rol}</Insignia> {!u.activo && <Insignia color="rojo">desactivado</Insignia>}</td>
                   <td className="hidden text-suave sm:table-cell">{fechaHora(u.creado_en)}</td>
                   <td className="text-right">

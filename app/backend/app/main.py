@@ -364,11 +364,68 @@ def tipos_iva(u: Usuario = Depends(solo_admin)):
 def productos_admin(u: Usuario = Depends(solo_admin)):
     return consultar(
         "admin",
-        "SELECT p.*, c.nombre AS categoria, pr.nombre AS proveedor, i.porcentaje AS iva "
+        "SELECT p.*, c.nombre AS categoria, pr.nombre AS proveedor, i.porcentaje AS iva, "
+        "l.proxima_caducidad, "
+        # Stock que no está en ningún lote: se compró antes de marcar el
+        # producto como "con caducidad" o se dio de alta sin fecha
+        "IF(p.controla_caducidad, GREATEST(p.stock_actual - COALESCE(l.en_lotes, 0), 0), 0) AS stock_sin_fecha "
         "FROM productos p JOIN categorias c ON c.id = p.categoria_id "
         "JOIN tipos_iva i ON i.id = p.iva_id "
-        "LEFT JOIN proveedores pr ON pr.id = p.proveedor_id ORDER BY p.nombre",
+        "LEFT JOIN proveedores pr ON pr.id = p.proveedor_id "
+        "LEFT JOIN (SELECT producto_id, MIN(fecha_caducidad) AS proxima_caducidad, "
+        "           SUM(cantidad_restante) AS en_lotes "
+        "           FROM lotes WHERE cantidad_restante > 0 GROUP BY producto_id) l ON l.producto_id = p.id "
+        "ORDER BY p.nombre",
     )
+
+
+@app.get("/api/productos/{producto_id}/lotes")
+def lotes_producto(producto_id: int, u: Usuario = Depends(solo_admin)):
+    """Fechas de caducidad del stock que queda de un producto."""
+    return consultar(
+        "admin",
+        "SELECT id, fecha_entrada, fecha_caducidad, cantidad_inicial, cantidad_restante, "
+        "DATEDIFF(fecha_caducidad, CURDATE()) AS dias_restantes "
+        "FROM lotes WHERE producto_id = %s AND cantidad_restante > 0 ORDER BY fecha_caducidad, id",
+        (producto_id,),
+    )
+
+
+class FechaStock(BaseModel):
+    fecha_caducidad: date
+
+
+@app.post("/api/productos/{producto_id}/caducidad")
+def fechar_stock(producto_id: int, f: FechaStock, u: Usuario = Depends(solo_admin)):
+    """Pone fecha de caducidad al stock que no la tiene (el que había
+    antes de marcar el producto como "con caducidad"). Crea un lote sin
+    compra asociada; no cambia ni el stock ni el coste."""
+    with conexion("admin", u.usuario) as con, con.cursor() as cur:
+        cur.execute(
+            "SELECT p.nombre, p.controla_caducidad, p.unidad_medida, "
+            "p.stock_actual - COALESCE((SELECT SUM(cantidad_restante) FROM lotes "
+            "  WHERE producto_id = p.id AND cantidad_restante > 0), 0) AS sin_fecha "
+            "FROM productos p WHERE p.id = %s FOR UPDATE",
+            (producto_id,),
+        )
+        p = _uno(cur.fetchall(), "Producto")
+        if not p["controla_caducidad"]:
+            raise HTTPException(400, f'"{p["nombre"]}" no tiene marcado "Tiene fecha de caducidad"')
+        sin_fecha = float(p["sin_fecha"])
+        if sin_fecha <= 0:
+            raise HTTPException(400, f'Todo el stock de "{p["nombre"]}" ya tiene fecha de caducidad')
+        cur.execute(
+            "INSERT INTO lotes (producto_id, fecha_entrada, fecha_caducidad, cantidad_inicial, cantidad_restante) "
+            "VALUES (%s, CURDATE(), %s, %s, %s)",
+            (producto_id, f.fecha_caducidad, sin_fecha, sin_fecha),
+        )
+        cur.execute(
+            "INSERT INTO auditoria (usuario, accion, tabla, registro_id, detalle) "
+            "VALUES (%s, 'fechar_stock', 'lotes', %s, CONCAT(%s, ': ', fmt_cantidad(%s), %s, ' caducan el ', DATE_FORMAT(%s, '%%d/%%m/%%Y')))",
+            (u.usuario, cur.lastrowid, p["nombre"], sin_fecha,
+             " kg" if p["unidad_medida"] == "kg" else " u", f.fecha_caducidad),
+        )
+    return {"cantidad": sin_fecha, "fecha_caducidad": f.fecha_caducidad}
 
 
 def _actualizar(tabla: str, registro_id: int, cambios: dict, u: Usuario) -> dict:

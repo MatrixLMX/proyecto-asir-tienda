@@ -81,7 +81,7 @@ export default function Informes() {
         </div>
       </div>
 
-      <div className="tarjeta mt-6 overflow-x-auto">
+      <div className="tarjeta relative mt-6 overflow-x-auto">
         <table className="tabla w-full text-sm">
           <thead>
             <tr>
@@ -89,7 +89,7 @@ export default function Informes() {
               <th className="text-right">Facturación</th>
               <th className="hidden text-right sm:table-cell">Sin IVA</th>
               <th className="hidden text-right sm:table-cell">Coste</th>
-              <th className="text-right">Mermas</th>
+              <th className="hidden text-right sm:table-cell">Mermas</th>
               <th className="text-right">Beneficio</th>
               <th className="text-right">Margen</th>
             </tr>
@@ -97,11 +97,11 @@ export default function Informes() {
           <tbody>
             {meses.datos?.slice().reverse().map((m) => (
               <tr key={m.mes}>
-                <td className="font-medium">{nombreMes(m.mes, true)}</td>
+                <td className="whitespace-nowrap font-medium">{nombreMes(m.mes, true)}</td>
                 <td className="text-right tabular-nums">{euros(m.facturacion)}</td>
                 <td className="hidden text-right tabular-nums text-suave sm:table-cell">{euros(m.base_imponible)}</td>
                 <td className="hidden text-right tabular-nums text-suave sm:table-cell">{euros(m.coste)}</td>
-                <td className="text-right tabular-nums text-rose-600 dark:text-rose-400">{m.perdidas_mermas ? `−${euros(m.perdidas_mermas)}` : "—"}</td>
+                <td className="hidden text-right tabular-nums text-rose-600 sm:table-cell dark:text-rose-400">{m.perdidas_mermas ? `−${euros(m.perdidas_mermas)}` : "—"}</td>
                 <td className="text-right font-semibold tabular-nums">{euros(m.beneficio_neto)}</td>
                 <td className="text-right"><Insignia color={colorMargen(m.margen_pct)}>{pct(m.margen_pct)}</Insignia></td>
               </tr>
