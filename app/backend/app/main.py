@@ -391,8 +391,28 @@ def lotes_producto(producto_id: int, u: Usuario = Depends(solo_admin)):
     )
 
 
+@app.get("/api/caducidades/sin-fecha")
+def stock_sin_fecha(u: Usuario = Depends(solo_admin)):
+    """Productos activos con stock que no está en ningún lote: los que
+    controlan caducidad (falta la fecha) y, para activarla de paso, los
+    que aún no la controlan."""
+    return consultar(
+        "admin",
+        "SELECT p.id, p.nombre AS producto, c.nombre AS categoria, p.unidad_medida, "
+        "p.controla_caducidad, p.vida_util_dias, "
+        "p.stock_actual - COALESCE(l.en_lotes, 0) AS stock_sin_fecha "
+        "FROM productos p JOIN categorias c ON c.id = p.categoria_id "
+        "LEFT JOIN (SELECT producto_id, SUM(cantidad_restante) AS en_lotes FROM lotes "
+        "           WHERE cantidad_restante > 0 GROUP BY producto_id) l ON l.producto_id = p.id "
+        "WHERE p.activo AND p.stock_actual - COALESCE(l.en_lotes, 0) > 0 "
+        "ORDER BY p.controla_caducidad DESC, c.nombre, p.nombre",
+    )
+
+
 class FechaStock(BaseModel):
     fecha_caducidad: date
+    # Marca el producto como "con caducidad" si aún no lo estaba
+    activar: bool = False
 
 
 @app.post("/api/productos/{producto_id}/caducidad")
@@ -409,7 +429,9 @@ def fechar_stock(producto_id: int, f: FechaStock, u: Usuario = Depends(solo_admi
             (producto_id,),
         )
         p = _uno(cur.fetchall(), "Producto")
-        if not p["controla_caducidad"]:
+        if not p["controla_caducidad"] and f.activar:
+            cur.execute("UPDATE productos SET controla_caducidad = TRUE WHERE id = %s", (producto_id,))
+        elif not p["controla_caducidad"]:
             raise HTTPException(400, f'"{p["nombre"]}" no tiene marcado "Tiene fecha de caducidad"')
         sin_fecha = float(p["sin_fecha"])
         if sin_fecha <= 0:
